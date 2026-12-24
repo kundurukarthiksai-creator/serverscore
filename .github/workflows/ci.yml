@@ -28,4 +28,4 @@ jobs:
       - name: Build the scoreboard page
         run: |
           serverscore build data/scoreboard.json --out /tmp/index.html
-          python -c "page = open('/tmp/index.html').read(); assert 'server-everything' in page and 'Unscanned' in page"
+          python -c "page = open('/tmp/index.html').read(); assert all(n in page for n in ('server-everything', 'server-filesystem', 'server-github'))"
