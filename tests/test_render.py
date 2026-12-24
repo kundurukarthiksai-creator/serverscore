@@ -130,6 +130,77 @@ def test_report_card_shows_every_check(scoreboard_data):
         assert fragment in page
 
 
+def _scanned_with_history(name, history):
+    last = history[-1]
+    return _entry(
+        name, "scanned",
+        last_scan=last["date"], last_attempt=last["date"],
+        scanner={"name": "mcpprobe", "version": "0.1.0"},
+        checks=[], score=last["score"], grade=last["grade"],
+        history=history,
+    )
+
+
+def test_single_scan_shows_no_movement_indicator():
+    server = _scanned_with_history("srv-one", [
+        {"date": "2026-12-24", "score": 84.0, "grade": "B"},
+    ])
+    page = render_html(_board([server]))
+    row = _row_for(page, "srv-one")
+    # One history point: no sparkline, no arrow, no invented flat line.
+    assert 'class="spark"' not in page
+    assert 'class="change' not in row
+    assert "▲" not in row
+    assert "▼" not in row
+
+
+def test_two_scans_show_sparkline_and_change():
+    server = _scanned_with_history("srv-two", [
+        {"date": "2026-12-20", "score": 70.0, "grade": "C"},
+        {"date": "2026-12-24", "score": 84.0, "grade": "B"},
+    ])
+    page = render_html(_board([server]))
+    row = _row_for(page, "srv-two")
+    assert 'class="spark"' in row
+    assert "▲ +14.0" in row
+    assert "C &rarr; B" in row
+    assert "since 2026-12-20" in row
+
+
+def test_score_drop_shows_downward_change():
+    server = _scanned_with_history("srv-drop", [
+        {"date": "2026-12-20", "score": 96.0, "grade": "A"},
+        {"date": "2026-12-24", "score": 84.0, "grade": "B"},
+    ])
+    row = _row_for(render_html(_board([server])), "srv-drop")
+    assert "▼ -12.0" in row
+    assert "A &rarr; B" in row
+
+
+def test_equal_scores_show_flat_change_without_grade_arrow():
+    server = _scanned_with_history("srv-flat", [
+        {"date": "2026-12-20", "score": 84.0, "grade": "B"},
+        {"date": "2026-12-24", "score": 84.0, "grade": "B"},
+    ])
+    row = _row_for(render_html(_board([server])), "srv-flat")
+    assert "■ +0.0" in row
+    assert "&rarr;" not in row
+
+
+def test_sparkline_uses_only_stored_history():
+    server = _scanned_with_history("srv-hist", [
+        {"date": "2026-12-18", "score": 50.0, "grade": "F"},
+        {"date": "2026-12-20", "score": 75.0, "grade": "C"},
+        {"date": "2026-12-24", "score": 100.0, "grade": "A"},
+    ])
+    page = render_html(_board([server]))
+    # The sparkline tooltip lists exactly the three stored points.
+    assert (
+        "Score history: 2026-12-18: 50.0, 2026-12-20: 75.0, "
+        "2026-12-24: 100.0"
+    ) in page
+
+
 def test_html_is_escaped():
     data = {
         "format_version": 1,
