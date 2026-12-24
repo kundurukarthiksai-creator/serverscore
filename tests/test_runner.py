@@ -1,0 +1,268 @@
+"""Tests for the scanner runner.
+
+Every test injects a fake MCPProbe invocation, so no real server is
+launched. The paths covered: a graded scan appends score + history,
+a partial scan excludes not_run from the denominator, a handshake
+failure / scaffold report / timeout / missing executable is recorded
+as unreachable with a reason and never as a zero, an unreachable
+record preserves earlier history, and a same-day rescan replaces
+that day's history point instead of duplicating it.
+"""
+
+import json
+import subprocess
+from datetime import date
+
+import pytest
+
+from serverscore import runner
+from serverscore.cli import main as cli_main
+from serverscore.grading import RUBRIC, grade_checks
+from serverscore.validate import validate_scoreboard
+
+SCAN_DAY = date(2026, 12, 24)
+
+
+def make_report(statuses: dict, *, status="complete", version="0.1.0",
+                generated_at="2026-12-24T06:00:00Z"):
+    """An MCPProbe-shaped report dict; statuses maps check id -> status."""
+    checks = []
+    for cid in RUBRIC:
+        checks.append({
+            "id": cid,
+            "category": cid.split(".")[0],
+            "name": cid,
+            "status": statuses.get(cid, "not_run"),
+            "severity": "medium",
+            "detail": f"detail for {cid}",
+        })
+    return {
+        "tool": {"name": "mcpprobe", "version": version},
+        "target": {"transport": "stdio", "command": ["fake"], "url": None},
+        "generated_at": generated_at,
+        "status": status,
+        "checks": checks,
+    }
+
+
+def all_status(value):
+    return {cid: value for cid in RUBRIC}
+
+
+def invoke_returning(report):
+    def invoke(server, timeout=600):
+        return report
+    return invoke
+
+
+def invoke_raising(exc):
+    def invoke(server, timeout=600):
+        raise exc
+    return invoke
+
+
+def entry(data, name):
+    return next(s for s in data["servers"] if s["name"] == name)
+
+
+def test_build_command_for_npm_entry(fresh_copy):
+    server = entry(fresh_copy, "server-filesystem")
+    assert runner.build_command(server) == [
+        "npx", "-y", "@modelcontextprotocol/server-filesystem", "/tmp",
+    ]
+
+
+def test_build_command_rejects_underivable_source(fresh_copy):
+    server = entry(fresh_copy, "server-github")
+    server["source"] = {"type": "url", "value": "https://example.com/x"}
+    with pytest.raises(runner.ScanError):
+        runner.build_command(server)
+
+
+def test_scan_grades_and_appends_history(fresh_copy):
+    report = make_report(all_status("pass"), version="0.2.0")
+    summary = runner.run_scan(
+        fresh_copy, "server-filesystem",
+        scan_date=SCAN_DAY, invoke=invoke_returning(report),
+    )
+    assert summary["outcome"] == "scanned"
+    assert summary["score"] == 100.0
+    assert summary["grade"] == "A"
+    server = entry(fresh_copy, "server-filesystem")
+    assert server["status"] == "scanned"
+    assert server["score"] == 100.0
+    assert server["scanner"] == {"name": "mcpprobe", "version": "0.2.0"}
+    assert server["last_scan"] == "2026-12-24"
+    assert server["last_attempt"] == "2026-12-24"
+    assert server["attempt_error"] is None
+    assert server["history"] == [
+        {"date": "2026-12-24", "score": 100.0, "grade": "A"}
+    ]
+    assert len(server["checks"]) == 11
+    assert validate_scoreboard(fresh_copy) == []
+
+
+def test_scan_partial_excludes_not_run_from_denominator(fresh_copy):
+    statuses = all_status("not_run")
+    statuses["protocol.handshake"] = "pass"
+    statuses["tools.listing"] = "fail"
+    statuses["security.description_poisoning"] = "warn"
+    report = make_report(statuses)
+    summary = runner.run_scan(
+        fresh_copy, "server-github",
+        scan_date=SCAN_DAY, invoke=invoke_returning(report),
+    )
+    expected_score, expected_grade = grade_checks(
+        runner._stored_checks(report)
+    )
+    # (12 pass + 0 fail + 6 warn-half) out of (12 + 10 + 12) measured.
+    assert expected_score == round(100.0 * 18 / 34, 1)
+    assert summary["outcome"] == "scanned"
+    assert summary["score"] == expected_score
+    assert summary["grade"] == expected_grade
+    assert validate_scoreboard(fresh_copy) == []
+
+
+def test_handshake_failure_is_unreachable_never_zero(synthetic_unscanned):
+    data, _server = synthetic_unscanned
+    statuses = all_status("not_run")
+    statuses["protocol.handshake"] = "fail"
+    report = make_report(statuses)
+    report["checks"][0]["detail"] = "server exited before answering"
+    summary = runner.run_scan(
+        data, "server-synthetic",
+        scan_date=SCAN_DAY, invoke=invoke_returning(report),
+    )
+    assert summary["outcome"] == "unreachable"
+    server = entry(data, "server-synthetic")
+    assert server["status"] == "unreachable"
+    assert server["score"] is None
+    assert server["grade"] is None
+    assert server["checks"] is None
+    assert server["last_scan"] is None
+    assert server["history"] == []
+    assert server["last_attempt"] == "2026-12-24"
+    assert "did not answer the MCP initialize handshake" in (
+        server["attempt_error"]
+    )
+    assert "exited before answering" in server["attempt_error"]
+    assert validate_scoreboard(data) == []
+
+
+def test_scaffold_report_is_unreachable(fresh_copy):
+    report = make_report(all_status("not_run"), status="scaffold")
+    summary = runner.run_scan(
+        fresh_copy, "server-github",
+        scan_date=SCAN_DAY, invoke=invoke_returning(report),
+    )
+    assert summary["outcome"] == "unreachable"
+    server = entry(fresh_copy, "server-github")
+    assert server["score"] is None
+    assert "scaffold" in server["attempt_error"]
+    assert validate_scoreboard(fresh_copy) == []
+
+
+def test_all_not_run_is_unreachable(fresh_copy):
+    report = make_report(all_status("not_run"))
+    summary = runner.run_scan(
+        fresh_copy, "server-github",
+        scan_date=SCAN_DAY, invoke=invoke_returning(report),
+    )
+    assert summary["outcome"] == "unreachable"
+    assert entry(fresh_copy, "server-github")["score"] is None
+    assert validate_scoreboard(fresh_copy) == []
+
+
+def test_invoke_timeout_is_unreachable(fresh_copy):
+    summary = runner.run_scan(
+        fresh_copy, "server-filesystem", scan_date=SCAN_DAY,
+        invoke=invoke_raising(subprocess.TimeoutExpired("npx", 600)),
+    )
+    assert summary["outcome"] == "unreachable"
+    server = entry(fresh_copy, "server-filesystem")
+    assert "timed out" in server["attempt_error"]
+    assert server["score"] is None
+    assert validate_scoreboard(fresh_copy) == []
+
+
+def test_invoke_missing_executable_is_unreachable(fresh_copy):
+    summary = runner.run_scan(
+        fresh_copy, "server-filesystem", scan_date=SCAN_DAY,
+        invoke=invoke_raising(FileNotFoundError("mcpprobe")),
+    )
+    assert summary["outcome"] == "unreachable"
+    assert entry(fresh_copy, "server-filesystem")["score"] is None
+    assert validate_scoreboard(fresh_copy) == []
+
+
+def test_runner_unreachable_reason_is_recorded(fresh_copy):
+    summary = runner.run_scan(
+        fresh_copy, "server-github", scan_date=SCAN_DAY,
+        invoke=invoke_raising(
+            runner.RunnerUnreachable("MCPProbe exited with code 1: boom")
+        ),
+    )
+    assert summary["outcome"] == "unreachable"
+    server = entry(fresh_copy, "server-github")
+    assert server["attempt_error"] == "MCPProbe exited with code 1: boom"
+    assert validate_scoreboard(fresh_copy) == []
+
+
+def test_unreachable_preserves_earlier_history(fresh_copy):
+    before = entry(fresh_copy, "server-everything")
+    history_before = list(before["history"])
+    summary = runner.run_scan(
+        fresh_copy, "server-everything", scan_date=SCAN_DAY,
+        invoke=invoke_raising(runner.RunnerUnreachable("network down")),
+    )
+    assert summary["outcome"] == "unreachable"
+    server = entry(fresh_copy, "server-everything")
+    assert server["status"] == "unreachable"
+    assert server["score"] is None
+    assert server["history"] == history_before
+    assert server["last_scan"] == "2026-12-23"
+    assert server["last_attempt"] == "2026-12-24"
+    assert validate_scoreboard(fresh_copy) == []
+
+
+def test_rescan_same_day_replaces_history_point(fresh_copy):
+    report = make_report(
+        all_status("warn"), generated_at="2026-12-23T06:00:00Z"
+    )
+    summary = runner.run_scan(
+        fresh_copy, "server-everything",
+        scan_date=date(2026, 12, 23), invoke=invoke_returning(report),
+    )
+    assert summary["outcome"] == "scanned"
+    server = entry(fresh_copy, "server-everything")
+    # Same date as the existing point: replaced, not duplicated.
+    assert len(server["history"]) == 1
+    assert server["history"][0]["score"] == 50.0
+    assert server["score"] == 50.0
+    assert validate_scoreboard(fresh_copy) == []
+
+
+def test_unknown_server_raises_and_changes_nothing(fresh_copy):
+    before = json.dumps(fresh_copy, sort_keys=True)
+    with pytest.raises(runner.ScanError):
+        runner.run_scan(
+            fresh_copy, "server-nope", scan_date=SCAN_DAY,
+            invoke=invoke_returning(make_report(all_status("pass"))),
+        )
+    assert json.dumps(fresh_copy, sort_keys=True) == before
+
+
+def test_cli_scan_records_result(tmp_path, fresh_copy, monkeypatch):
+    data_file = tmp_path / "scoreboard.json"
+    data_file.write_text(json.dumps(fresh_copy), encoding="utf-8")
+    report = make_report(all_status("pass"))
+    monkeypatch.setattr(
+        runner, "invoke_mcpprobe",
+        lambda server, timeout=600, mcpprobe=None: report,
+    )
+    assert cli_main(["scan", str(data_file), "server-filesystem"]) == 0
+    written = json.loads(data_file.read_text(encoding="utf-8"))
+    server = entry(written, "server-filesystem")
+    assert server["status"] == "scanned"
+    assert server["score"] == 100.0
+    assert validate_scoreboard(written) == []
