@@ -1,6 +1,7 @@
 """The scanner runner: one watchlist entry in, one recorded result out.
 
     serverscore scan data/scoreboard.json server-filesystem
+    serverscore scan-all data/scoreboard.json
 
 The runner builds the launch command for a watchlist entry from its
 ``source`` (plus the entry's optional ``args``), invokes MCPProbe
@@ -263,6 +264,43 @@ def _apply_unreachable(
         "date": day,
         "reason": reason,
     }
+
+
+def run_scan_all(
+    data: dict,
+    *,
+    scan_date: date | None = None,
+    timeout: float = 600,
+    invoke=None,
+) -> list[dict]:
+    """Scan every watchlist server, recording each outcome in ``data``.
+
+    One server's failure never blocks the others: a scan that cannot
+    even be set up (an entry whose launch command cannot be derived)
+    is recorded for that server as unreachable with the configuration
+    problem as the reason, and a scan that fails at runtime is
+    recorded by :func:`run_scan` the same way. Only programming errors
+    propagate. Returns the per-server summaries in watchlist order.
+    Nothing is written to disk here; the caller validates the full
+    data and writes once, so a batch that would not validate never
+    reaches the file.
+    """
+    scan_date = scan_date or date.today()
+    summaries = []
+    for server in list(data.get("servers") or []):
+        name = server.get("name")
+        try:
+            summaries.append(
+                run_scan(
+                    data, name,
+                    scan_date=scan_date, timeout=timeout, invoke=invoke,
+                )
+            )
+        except ScanError as exc:
+            summaries.append(
+                _apply_unreachable(data, server, str(exc), scan_date)
+            )
+    return summaries
 
 
 def run_scan(
