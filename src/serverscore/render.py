@@ -1,0 +1,220 @@
+"""Render the scoreboard as one self-contained HTML page.
+
+Pure stdlib. The output is a single HTML file with inline CSS and no
+JavaScript, no external fonts, and no external assets of any kind, so
+it can be hosted anywhere static or opened from disk.
+
+Honesty rules baked into the renderer:
+
+- Scanned servers are ranked by score, highest first.
+- Unscanned servers are listed after every scored server, shown with
+  an "Unscanned" badge and an em dash where a score would go. They are
+  never given a 0, a grade, or a rank.
+- Every score shown is the score stored in the data file, which the
+  validator has already recomputed from the per-check results.
+"""
+
+from __future__ import annotations
+
+import html
+from datetime import date
+
+from .grading import RUBRIC
+
+_CSS = """
+:root { color-scheme: light dark; }
+* { box-sizing: border-box; }
+body { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+       margin: 0; padding: 2rem 1rem 4rem; line-height: 1.5; }
+main { max-width: 62rem; margin: 0 auto; }
+h1 { font-size: 1.6rem; margin-bottom: 0.25rem; }
+h2 { font-size: 1.15rem; margin-top: 2.5rem; }
+.tagline { opacity: 0.8; margin-top: 0; }
+table { border-collapse: collapse; width: 100%; margin-top: 1rem; }
+th, td { border: 1px solid #8886; padding: 0.45rem 0.6rem; text-align: left;
+         vertical-align: top; }
+th { font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.04em; }
+td.score { font-weight: 700; white-space: nowrap; }
+.badge { display: inline-block; padding: 0.05rem 0.5rem; border-radius: 1rem;
+         border: 1px solid currentColor; font-size: 0.8rem; white-space: nowrap; }
+.grade-A { color: #1a7f37; } .grade-B { color: #2f6f2f; }
+.grade-C { color: #9a6700; } .grade-D { color: #bc4c00; }
+.grade-F { color: #cf222e; }
+.st-pass { color: #1a7f37; } .st-warn { color: #9a6700; }
+.st-fail { color: #cf222e; } .st-not_run { opacity: 0.6; }
+.unscanned { opacity: 0.75; }
+section.server { border: 1px solid #8886; border-radius: 0.5rem;
+                 padding: 1rem 1.25rem; margin-top: 1.25rem; }
+section.server h3 { margin-top: 0; }
+.meta { font-size: 0.9rem; opacity: 0.85; }
+footer { margin-top: 3rem; font-size: 0.85rem; opacity: 0.75; }
+""".strip()
+
+
+def _esc(value: object) -> str:
+    return html.escape(str(value), quote=True)
+
+
+def _sorted_servers(servers: list[dict]) -> list[dict]:
+    scanned = [s for s in servers if s.get("status") == "scanned"]
+    unscanned = [s for s in servers if s.get("status") != "scanned"]
+    scanned.sort(key=lambda s: (-(s.get("score") or 0), s.get("name", "")))
+    unscanned.sort(key=lambda s: s.get("name", ""))
+    return scanned + unscanned
+
+
+def _source_label(server: dict) -> str:
+    source = server.get("source") or {}
+    value = _esc(source.get("value", ""))
+    url = source.get("url")
+    if url:
+        return f'<a href="{_esc(url)}">{value}</a>'
+    return value
+
+
+def _summary_row(rank: int | None, server: dict) -> str:
+    name = _esc(server.get("name", ""))
+    if server.get("status") == "scanned":
+        grade = _esc(server.get("grade"))
+        return (
+            "<tr>"
+            f"<td>{rank}</td>"
+            f"<td>{name}</td>"
+            f"<td>{_source_label(server)}</td>"
+            f"<td>{_esc(server.get('transport', ''))}</td>"
+            f'<td class="score">{server.get("score"):.1f} '
+            f'<span class="grade-{grade}">({grade})</span></td>'
+            f"<td>{_esc(server.get('last_scan', ''))}</td>"
+            "</tr>"
+        )
+    return (
+        '<tr class="unscanned">'
+        "<td>&mdash;</td>"
+        f"<td>{name}</td>"
+        f"<td>{_source_label(server)}</td>"
+        f"<td>{_esc(server.get('transport', ''))}</td>"
+        '<td><span class="badge">Unscanned</span> &mdash;</td>'
+        "<td>not yet scanned</td>"
+        "</tr>"
+    )
+
+
+def _check_rows(server: dict) -> str:
+    rows = []
+    for check in server.get("checks") or []:
+        rule = RUBRIC.get(check.get("id", ""), {})
+        status = _esc(check.get("status", ""))
+        rows.append(
+            "<tr>"
+            f"<td>{_esc(rule.get('name', check.get('id', '')))}</td>"
+            f"<td>{_esc(rule.get('category', ''))}</td>"
+            f"<td>{_esc(rule.get('weight', ''))}</td>"
+            f'<td class="st-{status}">{status}</td>'
+            f"<td>{_esc(check.get('detail', ''))}</td>"
+            "</tr>"
+        )
+    return "\n".join(rows)
+
+
+def _history_line(server: dict) -> str:
+    history = server.get("history") or []
+    if not history:
+        return ""
+    points = ", ".join(
+        f"{_esc(p.get('date'))}: {p.get('score'):.1f} ({_esc(p.get('grade'))})"
+        for p in sorted(history, key=lambda p: p.get("date", ""))
+    )
+    return f'<p class="meta">Ranking history: {points}</p>'
+
+
+def _detail_section(server: dict) -> str:
+    name = _esc(server.get("name", ""))
+    if server.get("status") != "scanned":
+        return (
+            '<section class="server unscanned">'
+            f"<h3>{name} <span class=\"badge\">Unscanned</span></h3>"
+            f'<p class="meta">Source: {_source_label(server)} &middot; '
+            f"Transport: {_esc(server.get('transport', ''))}</p>"
+            "<p>This server is on the watchlist but has not been scanned "
+            "yet. No score is shown, because no score has been measured. "
+            "Unscanned is a state, not a zero.</p>"
+            "</section>"
+        )
+    scanner = server.get("scanner") or {}
+    scan_report = server.get("scan_report")
+    report_line = ""
+    if scan_report:
+        report_line = (
+            f' &middot; Scan record: <a href="{_esc(scan_report)}">'
+            "MCPProbe report</a>"
+        )
+    return (
+        '<section class="server">'
+        f"<h3>{name} &mdash; {server.get('score'):.1f} "
+        f'<span class="grade-{_esc(server.get("grade"))}">'
+        f"({_esc(server.get('grade'))})</span></h3>"
+        f'<p class="meta">Source: {_source_label(server)} &middot; '
+        f"Transport: {_esc(server.get('transport', ''))} &middot; "
+        f"Last scan: {_esc(server.get('last_scan', ''))} &middot; "
+        f"Scanner: {_esc(scanner.get('name', ''))} "
+        f"{_esc(scanner.get('version', ''))}{report_line}</p>"
+        f"{_history_line(server)}"
+        "<table><thead><tr><th>Check</th><th>Category</th><th>Weight</th>"
+        "<th>Result</th><th>Detail</th></tr></thead>"
+        f"<tbody>{_check_rows(server)}</tbody></table>"
+        "</section>"
+    )
+
+
+def render_html(data: dict, today: date | None = None) -> str:
+    """Render the full scoreboard page from scoreboard data."""
+    today = today or date.today()
+    servers = _sorted_servers(list(data.get("servers") or []))
+    rows = []
+    rank = 0
+    for server in servers:
+        if server.get("status") == "scanned":
+            rank += 1
+            rows.append(_summary_row(rank, server))
+        else:
+            rows.append(_summary_row(None, server))
+    details = "\n".join(_detail_section(s) for s in servers)
+    updated = data.get("updated") or today.isoformat()
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ServerScore: a public scoreboard for MCP servers</title>
+<style>{_CSS}</style>
+</head>
+<body>
+<main>
+<h1>ServerScore</h1>
+<p class="tagline">A living public scoreboard for MCP servers, graded by
+<a href="https://github.com/kundurukarthiksai-creator/mcpprobe">MCPProbe</a>
+scans. Every score on this page was measured by a real scan. A server
+that has not been scanned is shown as unscanned, never as zero.</p>
+<p class="meta">Scoreboard data updated: {_esc(updated)}</p>
+<table>
+<thead><tr><th>Rank</th><th>Server</th><th>Source</th><th>Transport</th>
+<th>Score</th><th>Last scan</th></tr></thead>
+<tbody>
+{chr(10).join(rows)}
+</tbody>
+</table>
+<h2>Report cards</h2>
+{details}
+<footer>
+<p>Rubric: 11 MCPProbe checks, weights summing to 100 (protocol 20,
+tools 20, errors 16, security 44). Pass earns the full weight, warn
+earns half, fail earns nothing, not_run is excluded from the
+denominator. Grades: A &ge; 90, B &ge; 80, C &ge; 70, D &ge; 60,
+F &lt; 60. Scores are recomputed from the stored per-check results by
+the ServerScore validator; a score that does not match its checks
+cannot enter the data file.</p>
+</footer>
+</main>
+</body>
+</html>
+"""
