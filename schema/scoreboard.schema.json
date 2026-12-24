@@ -78,6 +78,20 @@
     "server": {
       "additionalProperties": false,
       "properties": {
+        "args": {
+          "description": "Extra arguments appended to the launch command the runner derives from source (for example a filesystem server's allowed directory).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "attempt_error": {
+          "description": "Why the most recent scan attempt failed; required when status is unreachable, null otherwise.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "checks": {
           "description": "Per-check results for a scanned server: exactly the 11 rubric checks. Null while unscanned.",
           "items": {
@@ -109,8 +123,16 @@
           },
           "type": "array"
         },
+        "last_attempt": {
+          "description": "ISO date of the most recent scan attempt, successful or not; null while unscanned.",
+          "format": "date",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "last_scan": {
-          "description": "ISO date of the most recent scan; null while unscanned.",
+          "description": "ISO date of the most recent successful scan; null while unscanned, and null for an unreachable server that has never been scanned successfully.",
           "format": "date",
           "type": [
             "string",
@@ -163,7 +185,8 @@
         "status": {
           "enum": [
             "scanned",
-            "unscanned"
+            "unscanned",
+            "unreachable"
           ]
         },
         "transport": {
@@ -179,6 +202,8 @@
         "transport",
         "status",
         "last_scan",
+        "last_attempt",
+        "attempt_error",
         "scanner",
         "checks",
         "score",
@@ -220,7 +245,7 @@
   "$id": "https://github.com/kundurukarthiksai-creator/serverscore/schema/scoreboard.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Structural contract for data/scoreboard.json. The Python validator in src/serverscore/validate.py enforces this schema plus two rules JSON Schema cannot express: a scanned server's stored score and grade must equal the values recomputed from its per-check results via the rubric, and an unscanned server must carry no score, grade, or check results.",
+  "description": "Structural contract for data/scoreboard.json. The Python validator in src/serverscore/validate.py enforces this schema plus two rules JSON Schema cannot express: a scanned server's stored score and grade must equal the values recomputed from its per-check results via the rubric, an unscanned server must carry no score, grade, or check results, and an unreachable server (scan attempted, scan failed) must carry the attempt date and reason and no score either.",
   "properties": {
     "format_version": {
       "const": 1
