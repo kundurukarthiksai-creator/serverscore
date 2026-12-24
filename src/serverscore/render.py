@@ -10,6 +10,10 @@ Honesty rules baked into the renderer:
 - Unscanned servers are listed after every scored server, shown with
   an "Unscanned" badge and an em dash where a score would go. They are
   never given a 0, a grade, or a rank.
+- Unreachable servers (a scan was attempted and failed) are listed
+  after the scored servers too, shown with an "Unreachable" badge, the
+  attempt date, and the recorded reason. A failed scan is not a score:
+  they are never given a 0, a grade, or a rank either.
 - Every score shown is the score stored in the data file, which the
   validator has already recomputed from the per-check results.
 """
@@ -43,6 +47,7 @@ td.score { font-weight: 700; white-space: nowrap; }
 .st-pass { color: #1a7f37; } .st-warn { color: #9a6700; }
 .st-fail { color: #cf222e; } .st-not_run { opacity: 0.6; }
 .unscanned { opacity: 0.75; }
+.unreachable { opacity: 0.85; }
 section.server { border: 1px solid #8886; border-radius: 0.5rem;
                  padding: 1rem 1.25rem; margin-top: 1.25rem; }
 section.server h3 { margin-top: 0; }
@@ -57,10 +62,14 @@ def _esc(value: object) -> str:
 
 def _sorted_servers(servers: list[dict]) -> list[dict]:
     scanned = [s for s in servers if s.get("status") == "scanned"]
-    unscanned = [s for s in servers if s.get("status") != "scanned"]
+    unreachable = [s for s in servers if s.get("status") == "unreachable"]
+    unscanned = [
+        s for s in servers if s.get("status") not in ("scanned", "unreachable")
+    ]
     scanned.sort(key=lambda s: (-(s.get("score") or 0), s.get("name", "")))
+    unreachable.sort(key=lambda s: s.get("name", ""))
     unscanned.sort(key=lambda s: s.get("name", ""))
-    return scanned + unscanned
+    return scanned + unreachable + unscanned
 
 
 def _source_label(server: dict) -> str:
@@ -85,6 +94,18 @@ def _summary_row(rank: int | None, server: dict) -> str:
             f'<td class="score">{server.get("score"):.1f} '
             f'<span class="grade-{grade}">({grade})</span></td>'
             f"<td>{_esc(server.get('last_scan', ''))}</td>"
+            "</tr>"
+        )
+    if server.get("status") == "unreachable":
+        return (
+            '<tr class="unreachable">'
+            "<td>&mdash;</td>"
+            f"<td>{name}</td>"
+            f"<td>{_source_label(server)}</td>"
+            f"<td>{_esc(server.get('transport', ''))}</td>"
+            '<td><span class="badge">Unreachable</span> &mdash;</td>'
+            f"<td>scan attempted {_esc(server.get('last_attempt', ''))}, "
+            "failed</td>"
             "</tr>"
         )
     return (
@@ -129,6 +150,25 @@ def _history_line(server: dict) -> str:
 
 def _detail_section(server: dict) -> str:
     name = _esc(server.get("name", ""))
+    if server.get("status") == "unreachable":
+        last_scan = server.get("last_scan")
+        last_scan_line = (
+            f" &middot; Last successful scan: {_esc(last_scan)}"
+            if last_scan else ""
+        )
+        return (
+            '<section class="server unreachable">'
+            f"<h3>{name} <span class=\"badge\">Unreachable</span></h3>"
+            f'<p class="meta">Source: {_source_label(server)} &middot; '
+            f"Transport: {_esc(server.get('transport', ''))} &middot; "
+            f"Scan attempted: {_esc(server.get('last_attempt', ''))}"
+            f"{last_scan_line}</p>"
+            f"<p>Why the scan failed: {_esc(server.get('attempt_error', ''))}</p>"
+            f"{_history_line(server)}"
+            "<p>No score is shown, because no scan completed. "
+            "Unreachable is a failed measurement, not a zero.</p>"
+            "</section>"
+        )
     if server.get("status") != "scanned":
         return (
             '<section class="server unscanned">'
@@ -194,7 +234,8 @@ def render_html(data: dict, today: date | None = None) -> str:
 <p class="tagline">A living public scoreboard for MCP servers, graded by
 <a href="https://github.com/kundurukarthiksai-creator/mcpprobe">MCPProbe</a>
 scans. Every score on this page was measured by a real scan. A server
-that has not been scanned is shown as unscanned, never as zero.</p>
+that has not been scanned is shown as unscanned, and a server whose
+scan failed is shown as unreachable with the reason, never as zero.</p>
 <p class="meta">Scoreboard data updated: {_esc(updated)}</p>
 <table>
 <thead><tr><th>Rank</th><th>Server</th><th>Source</th><th>Transport</th>
