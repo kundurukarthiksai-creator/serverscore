@@ -30,13 +30,11 @@ def test_wrong_format_version_rejected(fresh_copy):
     assert any("format_version" in e for e in errors)
 
 
-def test_unscanned_server_with_score_rejected(fresh_copy):
-    unscanned = next(
-        s for s in fresh_copy["servers"] if s["status"] == "unscanned"
-    )
+def test_unscanned_server_with_score_rejected(synthetic_unscanned):
+    data, unscanned = synthetic_unscanned
     unscanned["score"] = 0
     unscanned["grade"] = "F"
-    errors = validate_scoreboard(fresh_copy)
+    errors = validate_scoreboard(data)
     assert any("unscanned" in e and "score" in e for e in errors)
 
 
@@ -86,3 +84,55 @@ def test_duplicate_server_names_rejected(fresh_copy):
 def test_missing_file_reports_error(tmp_path):
     errors = validate_file(tmp_path / "nope.json")
     assert errors
+
+
+def _make_unreachable(server):
+    server["status"] = "unreachable"
+    server["last_attempt"] = "2026-12-24"
+    server["attempt_error"] = "the server did not answer the handshake"
+    return server
+
+
+def test_unreachable_with_reason_is_valid(synthetic_unscanned):
+    data, server = synthetic_unscanned
+    _make_unreachable(server)
+    assert validate_scoreboard(data) == []
+
+
+def test_unreachable_with_score_rejected(synthetic_unscanned):
+    data, server = synthetic_unscanned
+    _make_unreachable(server)
+    server["score"] = 0
+    server["grade"] = "F"
+    errors = validate_scoreboard(data)
+    assert any("unreachable" in e and "score" in e for e in errors)
+
+
+def test_unreachable_without_reason_rejected(synthetic_unscanned):
+    data, server = synthetic_unscanned
+    _make_unreachable(server)
+    server["attempt_error"] = None
+    errors = validate_scoreboard(data)
+    assert any("attempt_error" in e for e in errors)
+
+
+def test_unreachable_without_attempt_date_rejected(synthetic_unscanned):
+    data, server = synthetic_unscanned
+    _make_unreachable(server)
+    server["last_attempt"] = None
+    errors = validate_scoreboard(data)
+    assert any("last_attempt" in e for e in errors)
+
+
+def test_unreachable_keeps_history_of_scanned_server(fresh_copy):
+    server = next(
+        s for s in fresh_copy["servers"] if s["status"] == "scanned"
+    )
+    server["status"] = "unreachable"
+    server["checks"] = None
+    server["score"] = None
+    server["grade"] = None
+    server["scanner"] = None
+    server["last_attempt"] = "2026-12-24"
+    server["attempt_error"] = "scan timed out"
+    assert validate_scoreboard(fresh_copy) == []
