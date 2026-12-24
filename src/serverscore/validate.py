@@ -9,7 +9,11 @@ and it enforces two rules JSON Schema cannot express:
   values recomputed from its per-check results via the rubric in
   :mod:`serverscore.grading` (nobody hand-edits a score into the data);
 - an unscanned server must carry no score, no grade, and no check
-  results (unscanned is a state, not a zero).
+  results (unscanned is a state, not a zero);
+- an unreachable server (a scan was attempted and failed) must carry
+  the attempt date and the failure reason, and likewise no score, no
+  grade, and no check results; history from earlier successful scans
+  may stay, tied to its last_scan date.
 
 Validation returns a list of human-readable error strings; an empty
 list means the data is valid.
@@ -26,7 +30,7 @@ from .grading import CHECK_STATUSES, GRADES, RUBRIC, SEVERITIES, grade_checks
 
 FORMAT_VERSION = 1
 TRANSPORTS = ("stdio", "sse")
-SERVER_STATUSES = ("scanned", "unscanned")
+SERVER_STATUSES = ("scanned", "unscanned", "unreachable")
 SOURCE_TYPES = ("npm", "pypi", "repository", "url")
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
@@ -102,6 +106,26 @@ def _validate_server(server: object, index: int, errors: list[str]) -> None:
     if server.get("transport") not in TRANSPORTS:
         errors.append(f"{where}: transport must be one of {TRANSPORTS}")
 
+    args = server.get("args")
+    if args is not None and (
+        not isinstance(args, list)
+        or not all(isinstance(a, str) for a in args)
+    ):
+        errors.append(f"{where}: args must be a list of strings")
+
+    last_attempt = server.get("last_attempt")
+    if last_attempt is not None and not _is_date(last_attempt):
+        errors.append(
+            f"{where}: last_attempt must be an ISO date or null"
+        )
+    attempt_error = server.get("attempt_error")
+    if attempt_error is not None and not (
+        isinstance(attempt_error, str) and attempt_error.strip()
+    ):
+        errors.append(
+            f"{where}: attempt_error must be a non-empty string or null"
+        )
+
     status = server.get("status")
     if status not in SERVER_STATUSES:
         errors.append(f"{where}: status must be one of {SERVER_STATUSES}")
@@ -125,7 +149,8 @@ def _validate_server(server: object, index: int, errors: list[str]) -> None:
             errors.append(f"{hwhere}: grade must be one of {GRADES}")
 
     if status == "unscanned":
-        for field in ("last_scan", "checks", "score", "grade", "scanner"):
+        for field in ("last_scan", "checks", "score", "grade", "scanner",
+                      "last_attempt", "attempt_error"):
             if server.get(field) is not None:
                 errors.append(
                     f"{where}: unscanned server must have {field} = null "
@@ -135,7 +160,56 @@ def _validate_server(server: object, index: int, errors: list[str]) -> None:
             errors.append(f"{where}: unscanned server must have empty history")
         return
 
+    if status == "unreachable":
+        # A failed scan attempt: the reason and the attempt date are
+        # the record. No score, no grade, no checks may ride along
+        # (unreachable is a failed measurement, not a zero), but any
+        # history from earlier successful scans stays, tied to the
+        # last_scan date it belongs to.
+        for field in ("checks", "score", "grade", "scanner"):
+            if server.get(field) is not None:
+                errors.append(
+                    f"{where}: unreachable server must have {field} = null "
+                    "(unreachable is a failed scan, not a zero)"
+                )
+        if not _is_date(last_attempt):
+            errors.append(
+                f"{where}: unreachable server needs last_attempt as an "
+                "ISO date"
+            )
+        if not (isinstance(attempt_error, str) and attempt_error.strip()):
+            errors.append(
+                f"{where}: unreachable server needs attempt_error "
+                "explaining why the scan failed"
+            )
+        scan_ref = server.get("scan_report")
+        if scan_ref is not None and not isinstance(scan_ref, str):
+            errors.append(f"{where}: scan_report must be a string or null")
+        if history:
+            if not _is_date(server.get("last_scan")):
+                errors.append(
+                    f"{where}: unreachable server with history needs "
+                    "last_scan as an ISO date"
+                )
+            else:
+                latest = max(history, key=lambda p: p.get("date", ""))
+                if latest.get("date") != server.get("last_scan"):
+                    errors.append(
+                        f"{where}: latest history point must be the "
+                        "last_scan date"
+                    )
+        elif server.get("last_scan") is not None:
+            errors.append(
+                f"{where}: unreachable server with no history must "
+                "have last_scan = null"
+            )
+        return
+
     # status == "scanned"
+    if attempt_error is not None:
+        errors.append(
+            f"{where}: scanned server must have attempt_error = null"
+        )
     if not _is_date(server.get("last_scan")):
         errors.append(
             f"{where}: scanned server needs last_scan as an ISO date"
