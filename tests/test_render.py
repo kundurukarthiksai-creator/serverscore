@@ -4,8 +4,10 @@ from serverscore.render import render_html
 
 
 def _row_for(page: str, name: str) -> str:
+    # The name cell is an exact <td>name</td> match: a bare substring
+    # search would let "server-git" match the "server-github" row.
     match = re.search(
-        rf"<tr[^>]*>(?:(?!</tr>).)*{re.escape(name)}.*?</tr>",
+        rf"<tr[^>]*>(?:(?!</tr>).)*<td>{re.escape(name)}</td>.*?</tr>",
         page,
         flags=re.DOTALL,
     )
