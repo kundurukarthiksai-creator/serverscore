@@ -252,6 +252,130 @@ def test_unknown_server_raises_and_changes_nothing(fresh_copy):
     assert json.dumps(fresh_copy, sort_keys=True) == before
 
 
+def test_scan_all_records_every_server(fresh_copy):
+    reports = {
+        "server-everything": make_report(all_status("pass")),
+        "server-filesystem": make_report(all_status("warn")),
+        "server-github": make_report(all_status("pass")),
+    }
+
+    def invoke(server, timeout=600):
+        return reports[server["name"]]
+
+    summaries = runner.run_scan_all(
+        fresh_copy, scan_date=SCAN_DAY, invoke=invoke
+    )
+    assert [s["name"] for s in summaries] == [
+        "server-everything", "server-filesystem", "server-github",
+    ]
+    assert all(s["outcome"] == "scanned" for s in summaries)
+    assert entry(fresh_copy, "server-filesystem")["score"] == 50.0
+    assert validate_scoreboard(fresh_copy) == []
+
+
+def test_scan_all_one_failure_never_blocks_others(fresh_copy):
+    def invoke(server, timeout=600):
+        if server["name"] == "server-filesystem":
+            raise runner.RunnerUnreachable("npx exploded")
+        return make_report(all_status("pass"))
+
+    summaries = runner.run_scan_all(
+        fresh_copy, scan_date=SCAN_DAY, invoke=invoke
+    )
+    by_name = {s["name"]: s for s in summaries}
+    assert by_name["server-filesystem"]["outcome"] == "unreachable"
+    assert by_name["server-everything"]["outcome"] == "scanned"
+    assert by_name["server-github"]["outcome"] == "scanned"
+    down = entry(fresh_copy, "server-filesystem")
+    assert down["status"] == "unreachable"
+    assert down["score"] is None
+    assert down["attempt_error"] == "npx exploded"
+    # The failed server's earlier history survives the batch.
+    assert down["history"] == [
+        {"date": "2026-12-24", "score": 96.0, "grade": "A"}
+    ]
+    assert down["last_scan"] == "2026-12-24"
+    assert validate_scoreboard(fresh_copy) == []
+
+
+def test_scan_all_underivable_entry_recorded_not_raised(fresh_copy):
+    bad = entry(fresh_copy, "server-github")
+    bad["source"] = {"type": "url", "value": "https://example.com/x"}
+
+    summaries = runner.run_scan_all(
+        fresh_copy, scan_date=SCAN_DAY,
+        invoke=invoke_returning(make_report(all_status("pass"))),
+    )
+    by_name = {s["name"]: s for s in summaries}
+    assert by_name["server-github"]["outcome"] == "unreachable"
+    assert "cannot derive a launch command" in (
+        by_name["server-github"]["reason"]
+    )
+    assert by_name["server-everything"]["outcome"] == "scanned"
+    assert by_name["server-filesystem"]["outcome"] == "scanned"
+    assert validate_scoreboard(fresh_copy) == []
+
+
+def test_cli_scan_all_writes_once_and_saves_reports(
+    tmp_path, fresh_copy, monkeypatch
+):
+    data_file = tmp_path / "scoreboard.json"
+    data_file.write_text(json.dumps(fresh_copy), encoding="utf-8")
+    reports_dir = tmp_path / "scans"
+    report = make_report(all_status("pass"))
+    monkeypatch.setattr(
+        runner, "invoke_mcpprobe",
+        lambda server, timeout=600, mcpprobe=None: report,
+    )
+    rc = cli_main([
+        "scan-all", str(data_file),
+        "--reports-dir", str(reports_dir),
+        "--scan-report-base",
+        "https://example.com/scans",
+    ])
+    assert rc == 0
+    written = json.loads(data_file.read_text(encoding="utf-8"))
+    assert validate_scoreboard(written) == []
+    for name in (
+        "server-everything", "server-filesystem", "server-github"
+    ):
+        server = entry(written, name)
+        assert server["status"] == "scanned"
+        assert server["score"] == 100.0
+        assert server["scan_report"] == (
+            f"https://example.com/scans/{name}-2026-12-24.json"
+        )
+        saved = reports_dir / f"{name}-2026-12-24.json"
+        assert json.loads(saved.read_text(encoding="utf-8")) == report
+
+
+def test_cli_scan_all_invalid_result_leaves_file_unchanged(
+    tmp_path, fresh_copy, monkeypatch
+):
+    data_file = tmp_path / "scoreboard.json"
+    original = json.dumps(fresh_copy, indent=2) + "\n"
+    data_file.write_text(original, encoding="utf-8")
+
+    def bad_scan_all(data, **kwargs):
+        # A batch result that cannot validate: a scanned entry whose
+        # stored score no longer matches its checks.
+        summaries = _real_scan_all(data, **kwargs)
+        entry(data, "server-github")["score"] = 3.0
+        return summaries
+
+    _real_scan_all = runner.run_scan_all
+    monkeypatch.setattr(runner, "run_scan_all", bad_scan_all)
+    monkeypatch.setattr(
+        runner, "invoke_mcpprobe",
+        lambda server, timeout=600, mcpprobe=None: make_report(
+            all_status("pass")
+        ),
+    )
+    rc = cli_main(["scan-all", str(data_file)])
+    assert rc == 1
+    assert data_file.read_text(encoding="utf-8") == original
+
+
 def test_cli_scan_records_result(tmp_path, fresh_copy, monkeypatch):
     data_file = tmp_path / "scoreboard.json"
     data_file.write_text(json.dumps(fresh_copy), encoding="utf-8")
