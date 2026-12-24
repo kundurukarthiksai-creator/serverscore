@@ -16,6 +16,11 @@ Honesty rules baked into the renderer:
   they are never given a 0, a grade, or a rank either.
 - Every score shown is the score stored in the data file, which the
   validator has already recomputed from the per-check results.
+- The change indicator (sparkline plus movement since the previous
+  scan) is drawn only from stored history points, and only when at
+  least two exist. A server with a single scan shows no movement
+  indicator: one point has no direction, and a flat line would be a
+  fabrication.
 """
 
 from __future__ import annotations
@@ -46,6 +51,10 @@ td.score { font-weight: 700; white-space: nowrap; }
 .grade-F { color: #cf222e; }
 .st-pass { color: #1a7f37; } .st-warn { color: #9a6700; }
 .st-fail { color: #cf222e; } .st-not_run { opacity: 0.6; }
+.change { font-size: 0.85rem; white-space: nowrap; }
+.change-up { color: #1a7f37; } .change-down { color: #cf222e; }
+.change-flat { opacity: 0.7; }
+.spark { font-family: inherit; letter-spacing: 0.1em; }
 .unscanned { opacity: 0.75; }
 .unreachable { opacity: 0.85; }
 section.server { border: 1px solid #8886; border-radius: 0.5rem;
@@ -81,6 +90,75 @@ def _source_label(server: dict) -> str:
     return value
 
 
+#: Block characters for the history sparkline, low to high.
+_SPARK_BLOCKS = "▁▂▃▄▅▆▇█"
+
+
+def _history_points(server: dict) -> list[dict]:
+    """Stored history points, oldest first, as the data recorded them."""
+    return sorted(
+        server.get("history") or [], key=lambda p: p.get("date", "")
+    )
+
+
+def _sparkline(server: dict) -> str:
+    """A text sparkline of the stored score history, or "".
+
+    Drawn only from stored history points, and only when at least two
+    exist: a single scan has no shape, so nothing is drawn rather than
+    a fabricated flat line. Scores map onto the fixed 0-100 scale, so
+    heights are comparable across servers.
+    """
+    points = _history_points(server)
+    if len(points) < 2:
+        return ""
+    chars = "".join(
+        _SPARK_BLOCKS[
+            min(
+                len(_SPARK_BLOCKS) - 1,
+                max(0, int((p.get("score") or 0) / 100 * len(_SPARK_BLOCKS))),
+            )
+        ]
+        for p in points
+    )
+    title = ", ".join(
+        f"{p.get('date')}: {p.get('score'):.1f}" for p in points
+    )
+    return (
+        f' <span class="spark" title="Score history: {_esc(title)}">'
+        f"{chars}</span>"
+    )
+
+
+def _change_cell(server: dict) -> str:
+    """Grade/score movement since the previous scan, from history only.
+
+    With fewer than two stored history points there is no previous
+    scan to move from, so the cell says so instead of inventing a
+    flat "no change".
+    """
+    points = _history_points(server)
+    if server.get("status") != "scanned" or len(points) < 2:
+        return "&mdash;"
+    prev, last = points[-2], points[-1]
+    delta = (last.get("score") or 0) - (prev.get("score") or 0)
+    if delta > 0:
+        arrow, cls = "▲", "change-up"
+    elif delta < 0:
+        arrow, cls = "▼", "change-down"
+    else:
+        arrow, cls = "■", "change-flat"
+    grade_part = ""
+    if last.get("grade") != prev.get("grade"):
+        grade_part = (
+            f" ({_esc(prev.get('grade'))} &rarr; {_esc(last.get('grade'))})"
+        )
+    return (
+        f'<span class="change {cls}">{arrow} {delta:+.1f}{grade_part}</span>'
+        f" since {_esc(prev.get('date'))}"
+    )
+
+
 def _summary_row(rank: int | None, server: dict) -> str:
     name = _esc(server.get("name", ""))
     if server.get("status") == "scanned":
@@ -92,7 +170,9 @@ def _summary_row(rank: int | None, server: dict) -> str:
             f"<td>{_source_label(server)}</td>"
             f"<td>{_esc(server.get('transport', ''))}</td>"
             f'<td class="score">{server.get("score"):.1f} '
-            f'<span class="grade-{grade}">({grade})</span></td>'
+            f'<span class="grade-{grade}">({grade})</span>'
+            f"{_sparkline(server)}</td>"
+            f"<td>{_change_cell(server)}</td>"
             f"<td>{_esc(server.get('last_scan', ''))}</td>"
             "</tr>"
         )
@@ -104,6 +184,7 @@ def _summary_row(rank: int | None, server: dict) -> str:
             f"<td>{_source_label(server)}</td>"
             f"<td>{_esc(server.get('transport', ''))}</td>"
             '<td><span class="badge">Unreachable</span> &mdash;</td>'
+            "<td>&mdash;</td>"
             f"<td>scan attempted {_esc(server.get('last_attempt', ''))}, "
             "failed</td>"
             "</tr>"
@@ -115,6 +196,7 @@ def _summary_row(rank: int | None, server: dict) -> str:
         f"<td>{_source_label(server)}</td>"
         f"<td>{_esc(server.get('transport', ''))}</td>"
         '<td><span class="badge">Unscanned</span> &mdash;</td>'
+        "<td>&mdash;</td>"
         "<td>not yet scanned</td>"
         "</tr>"
     )
@@ -239,7 +321,7 @@ scan failed is shown as unreachable with the reason, never as zero.</p>
 <p class="meta">Scoreboard data updated: {_esc(updated)}</p>
 <table>
 <thead><tr><th>Rank</th><th>Server</th><th>Source</th><th>Transport</th>
-<th>Score</th><th>Last scan</th></tr></thead>
+<th>Score</th><th>Change</th><th>Last scan</th></tr></thead>
 <tbody>
 {chr(10).join(rows)}
 </tbody>
