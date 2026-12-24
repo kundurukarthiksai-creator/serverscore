@@ -67,9 +67,14 @@ def entry(data, name):
 
 def test_build_command_for_npm_entry(fresh_copy):
     server = entry(fresh_copy, "server-filesystem")
-    assert runner.build_command(server) == [
-        "npx", "-y", "@modelcontextprotocol/server-filesystem", "/tmp",
+    command = runner.build_command(server)
+    # The entry's args ride along after the package name (a filesystem
+    # server's allowed directory); the exact directory is the entry's
+    # own data, not the runner's business.
+    assert command[:3] == [
+        "npx", "-y", "@modelcontextprotocol/server-filesystem",
     ]
+    assert command[3:] == list(server.get("args") or [])
 
 
 def test_build_command_rejects_underivable_source(fresh_copy):
@@ -147,6 +152,84 @@ def test_handshake_failure_is_unreachable_never_zero(synthetic_unscanned):
     )
     assert "exited before answering" in server["attempt_error"]
     assert validate_scoreboard(data) == []
+
+
+def test_launch_failure_is_unreachable_never_scored(synthetic_unscanned):
+    # The server process never started (its launcher was missing), so
+    # the handshake failed with a launch error while the one check
+    # that needs no server still passed. That is a failed scan of the
+    # scanning setup, not a measurement of the server: unreachable,
+    # never a score built from the local checks alone.
+    data, _server = synthetic_unscanned
+    statuses = all_status("not_run")
+    statuses["protocol.handshake"] = "fail"
+    statuses["security.remote_auth"] = "pass"
+    report = make_report(statuses)
+    report["checks"][0]["detail"] = (
+        "The initialize handshake did not produce a result: "
+        "could not launch server: [Errno 2] No such file or "
+        "directory: 'uvx'."
+    )
+    summary = runner.run_scan(
+        data, "server-synthetic",
+        scan_date=SCAN_DAY, invoke=invoke_returning(report),
+    )
+    assert summary["outcome"] == "unreachable"
+    server = entry(data, "server-synthetic")
+    assert server["status"] == "unreachable"
+    assert server["score"] is None
+    assert server["grade"] is None
+    # The reason names the launch failure itself.
+    assert "could not launch server" in server["attempt_error"]
+    assert validate_scoreboard(data) == []
+
+
+def test_handshake_failure_with_only_local_pass_is_unreachable(
+    synthetic_unscanned,
+):
+    # A crashed server (the sqlite pattern): handshake fail, every
+    # server-dependent check not_run, and only the stdio remote-auth
+    # note passing, because that check describes the transport, not
+    # the server. Scoring that as 33.3 would grade a server that was
+    # never measured; it is unreachable.
+    data, _server = synthetic_unscanned
+    statuses = all_status("not_run")
+    statuses["protocol.handshake"] = "fail"
+    statuses["security.remote_auth"] = "pass"
+    report = make_report(statuses)
+    report["checks"][0]["detail"] = (
+        "The initialize handshake did not produce a result: "
+        "TransportError: server closed the connection."
+    )
+    summary = runner.run_scan(
+        data, "server-synthetic",
+        scan_date=SCAN_DAY, invoke=invoke_returning(report),
+    )
+    assert summary["outcome"] == "unreachable"
+    server = entry(data, "server-synthetic")
+    assert server["score"] is None
+    assert "did not answer the MCP initialize handshake" in (
+        server["attempt_error"]
+    )
+    assert validate_scoreboard(data) == []
+
+
+def test_partial_scan_with_failed_handshake_still_scores(fresh_copy):
+    # The opposite edge: the handshake failed but other
+    # server-dependent checks genuinely ran and measured things.
+    # That is a (bad) measurement, not a failed scan, so it scores.
+    statuses = all_status("not_run")
+    statuses["protocol.handshake"] = "fail"
+    statuses["tools.listing"] = "pass"
+    statuses["security.remote_auth"] = "pass"
+    report = make_report(statuses)
+    summary = runner.run_scan(
+        fresh_copy, "server-github",
+        scan_date=SCAN_DAY, invoke=invoke_returning(report),
+    )
+    assert summary["outcome"] == "scanned"
+    assert summary["score"] is not None
+    assert validate_scoreboard(fresh_copy) == []
 
 
 def test_scaffold_report_is_unreachable(fresh_copy):
@@ -253,20 +336,17 @@ def test_unknown_server_raises_and_changes_nothing(fresh_copy):
 
 
 def test_scan_all_records_every_server(fresh_copy):
-    reports = {
-        "server-everything": make_report(all_status("pass")),
-        "server-filesystem": make_report(all_status("warn")),
-        "server-github": make_report(all_status("pass")),
-    }
-
     def invoke(server, timeout=600):
-        return reports[server["name"]]
+        if server["name"] == "server-filesystem":
+            return make_report(all_status("warn"))
+        return make_report(all_status("pass"))
 
     summaries = runner.run_scan_all(
         fresh_copy, scan_date=SCAN_DAY, invoke=invoke
     )
+    # One summary per watchlist entry, in watchlist order.
     assert [s["name"] for s in summaries] == [
-        "server-everything", "server-filesystem", "server-github",
+        s["name"] for s in fresh_copy["servers"]
     ]
     assert all(s["outcome"] == "scanned" for s in summaries)
     assert entry(fresh_copy, "server-filesystem")["score"] == 50.0
