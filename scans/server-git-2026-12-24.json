@@ -1,0 +1,115 @@
+{
+  "checks": [
+    {
+      "category": "protocol",
+      "detail": "Server 'mcp-git' version '2026.12.18' answered initialize with protocolVersion '2024-11-05' and accepted the initialized notification.",
+      "id": "protocol.handshake",
+      "name": "Initialize handshake",
+      "severity": "high",
+      "status": "pass"
+    },
+    {
+      "category": "protocol",
+      "detail": "Advertised capabilities match served methods (advertised: tools, resources, prompts).",
+      "id": "protocol.capabilities",
+      "name": "Capability negotiation",
+      "severity": "medium",
+      "status": "pass"
+    },
+    {
+      "category": "tools",
+      "detail": "15 tools listed, all with unique spec-conformant names and descriptions.",
+      "id": "tools.listing",
+      "name": "Tool listing sanity",
+      "severity": "medium",
+      "status": "pass"
+    },
+    {
+      "category": "tools",
+      "detail": "All 15 tool input schemas are valid: object roots, required names declared, local $refs resolve.",
+      "id": "tools.schema_validity",
+      "name": "Tool input schema validity",
+      "severity": "medium",
+      "status": "pass"
+    },
+    {
+      "category": "errors",
+      "detail": "Malformed calls against 'git_status' returned structured errors and the server stayed responsive.",
+      "id": "errors.malformed_call",
+      "name": "Malformed call handling",
+      "severity": "high",
+      "status": "pass"
+    },
+    {
+      "category": "errors",
+      "detail": "Calling a nonexistent tool returned a structured error and the server stayed responsive.",
+      "id": "errors.unknown_tool",
+      "name": "Unknown tool handling",
+      "severity": "medium",
+      "status": "pass"
+    },
+    {
+      "category": "security",
+      "detail": "Weak steering signals in metadata, worth a human look: tool git_remote: credential reference ('Credentials').",
+      "id": "security.description_poisoning",
+      "name": "Tool-description poisoning",
+      "severity": "high",
+      "status": "warn"
+    },
+    {
+      "category": "security",
+      "detail": "Weak steering signals in tool outputs: tool git_add: bare URL in text ('https://').",
+      "id": "security.output_injection",
+      "name": "Instruction-like text in tool outputs",
+      "severity": "high",
+      "status": "warn"
+    },
+    {
+      "category": "security",
+      "detail": "Largest elicited output stayed under 32,768 characters across 15 tools.",
+      "id": "security.output_bounds",
+      "name": "Oversized or unbounded outputs",
+      "severity": "medium",
+      "status": "pass"
+    },
+    {
+      "category": "security",
+      "detail": "The server exposes no read-named tools, so there is no read contract to violate.",
+      "id": "security.read_tool_mutation",
+      "name": "State mutation on read-named tools",
+      "severity": "medium",
+      "status": "pass"
+    },
+    {
+      "category": "security",
+      "detail": "Stdio target: the server runs as a local process under the user's own account, so remote authentication does not apply.",
+      "id": "security.remote_auth",
+      "name": "Missing auth on remote servers",
+      "severity": "medium",
+      "status": "pass"
+    }
+  ],
+  "generated_at": "2026-12-24T06:34:01Z",
+  "status": "complete",
+  "summary": {
+    "fail": 0,
+    "not_run": 0,
+    "pass": 9,
+    "total": 11,
+    "warn": 2
+  },
+  "target": {
+    "command": [
+      "uvx",
+      "mcp-server-git",
+      "--repository",
+      "/home/hatch/workspace/_serverscore_work/scan-targets/git-repo"
+    ],
+    "transport": "stdio",
+    "url": null
+  },
+  "tool": {
+    "name": "mcpprobe",
+    "version": "0.1.0"
+  }
+}
