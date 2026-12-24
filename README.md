@@ -16,6 +16,7 @@ serverscore build data/scoreboard.json --out site/index.html
 open site/index.html                          # one self-contained page, no build step, no server
 
 serverscore scan data/scoreboard.json server-filesystem   # scan one watchlist server and record it
+serverscore scan-all data/scoreboard.json --reports-dir scans   # rescan the whole watchlist in one run
 ```
 
 No runtime dependencies: the validator and the site generator are Python standard library only (Python 3.11+).
@@ -24,9 +25,9 @@ No runtime dependencies: the validator and the site generator are Python standar
 
 1. **It joins the watchlist** in `data/scoreboard.json` with its name, its package or repository source, and its transport. At this point it is *unscanned*, and it is shown as unscanned.
 2. **MCPProbe scans it** and produces a JSON report card: 11 checks, each reported as pass, warn, fail, or not_run, with a severity and a human-readable detail.
-3. **The scanner runner enters the scan into the data file**: `serverscore scan data/scoreboard.json <name>` derives the launch command from the entry's source, runs MCPProbe end to end, grades the report through the rubric, and appends it with its date, the MCPProbe version that produced it, a link to the raw report, and the full per-check results. If the server cannot be reached or the scan fails, the runner records it as *unreachable* with the reason instead, never as a score.
+3. **The scanner runner enters the scan into the data file**: `serverscore scan data/scoreboard.json <name>` derives the launch command from the entry's source, runs MCPProbe end to end, grades the report through the rubric, and appends it with its date, the MCPProbe version that produced it, a link to the raw report, and the full per-check results. If the server cannot be reached or the scan fails, the runner records it as *unreachable* with the reason instead, never as a score. `serverscore scan-all data/scoreboard.json` does the same for the whole watchlist in one run: every server is attempted, one server's failure is recorded for that server and never blocks the rest, and the data file is written once at the end, only if the complete result still validates.
 4. **The score is computed, not written.** The validator recomputes every score from the stored per-check results using the rubric below and rejects the data file if a stored score or grade does not match. A score nobody can recompute cannot appear on the board.
-5. **History accumulates.** Each scan adds a dated point to the server's history, so the board shows how a score moved, not just where it sits today. The weekly automation that refreshes every scan is on the roadmap below; the data format already carries everything it needs.
+5. **History accumulates.** Each scan adds a dated point to the server's history, and the board renders it: a sparkline of the stored scores and a change indicator showing the movement since the previous scan, grade change included. Both are drawn only from stored history points, and only once at least two exist; a server with a single scan shows no movement indicator, because one point has no direction and a flat line would be a fabrication. The weekly automation that refreshes every scan is on the roadmap below; `scan-all` is the command it will run.
 
 ## The rubric
 
@@ -52,15 +53,25 @@ Grades: **A** at 90 or above, **B** at 80, **C** at 70, **D** at 60, **F** below
 
 ## The board today
 
-All three watchlist servers have measured scores, each from a real MCPProbe scan recorded by the scanner runner (raw reports linked from the data file):
+Eight of the nine watchlist servers have measured scores, each from a real MCPProbe scan recorded by the scanner runner (raw reports linked from the data file). The ninth is recorded as unreachable, with the reason, because its scan genuinely failed:
 
 | Server | Score | Grade | Pass / Warn / Fail | Last scan |
 |---|---:|---|---|---|
+| @modelcontextprotocol/server-memory (v2.2.4, 9 tools) | 100.0 | A | 11 / 0 / 0 | 2026-12-24 |
+| @modelcontextprotocol/server-sequential-thinking (v2.2.2, 1 tool) | 100.0 | A | 11 / 0 / 0 | 2026-12-24 |
+| mcp-server-time (v2026.12.18, 3 tools) | 100.0 | A | 11 / 0 / 0 | 2026-12-24 |
 | @modelcontextprotocol/server-filesystem (v2.5.0, 18 tools) | 96.0 | A | 10 / 1 / 0 | 2026-12-24 |
+| mcp-server-fetch (v2026.12.18, 1 tool) | 94.0 | A | 10 / 1 / 0 | 2026-12-24 |
+| mcp-server-git (v2026.12.18, 15 tools) | 88.0 | B | 9 / 2 / 0 | 2026-12-24 |
 | @modelcontextprotocol/server-everything (v2.5.0, 16 tools) | 84.0 | B | 8 / 3 / 0 | 2026-12-23 |
 | @modelcontextprotocol/server-github (v0.6.2, 26 tools) | 84.0 | B | 8 / 2 / 1 | 2026-12-24 |
+| mcp-server-sqlite | unreachable | (no score) | scan failed 2026-12-24 | (never scanned) |
 
-The filesystem server's single warn is its read tools (read_file, read_text_file, read_media_file) returning different outputs for identical calls. The GitHub server carries the board's first fail: `search_issues` returned 155,981 characters in a single call, an unbounded output; its warns are bare URLs in search outputs and the same changing-output signal on `search_issues`. The everything server's three warns are a credential reference in one tool description, bare URLs in two tool outputs, and one read-named tool whose output changed between identical calls. Every one of these is recorded with its full detail in the data file, where a server author can read and dispute it.
+The filesystem server's single warn is its read tools (read_file, read_text_file, read_media_file) returning different outputs for identical calls. The GitHub server carries the board's first fail: `search_issues` returned 155,981 characters in a single call, an unbounded output; its warns are bare URLs in search outputs and the same changing-output signal on `search_issues`. The everything server's three warns are a credential reference in one tool description, bare URLs in two tool outputs, and one read-named tool whose output changed between identical calls. The git server's warns are a credential reference in the `git_remote` description and a bare URL in a `git_add` output; the fetch server's warn is a bare URL in its `fetch` output. Memory, sequential-thinking, and time passed all 11 checks.
+
+The sqlite server is the board's first unreachable entry, and it earned the label honestly: the installed `mcp-server-sqlite` package crashes during startup against the current MCP Python SDK and closes the connection before answering the initialize handshake, so no check could run. That is a failed measurement, not a score, so the entry shows the attempt date and the recorded reason and no number at all. It will get a score the day a fixed package answers a scan.
+
+Every one of these results is recorded with its full detail in the data file, where a server author can read and dispute it.
 
 ## Honest scope
 
@@ -69,7 +80,8 @@ The filesystem server's single warn is its read tools (read_file, read_text_file
 - **A score is one scan, not a verdict.** It reflects one MCPProbe version, one rubric version, and one day's behaviour of one server version. The scanner version and scan date travel with every score so rubric changes never silently rewrite history.
 - **Warn is a signal, not an accusation.** MCPProbe's security probes flag weak patterns (a bare URL, a credential mention) that deserve a human look. The stored detail says exactly what was found so a server author can dispute it.
 - **This is not a certification.** ServerScore does not audit server code, dependencies, or the organisation behind a server. It measures protocol-visible behaviour only.
-- **Coverage is small and growing.** Three scored servers today, by design: scores are added only when a real scan exists to back them.
+- **A handshake failure is unreachable, however the report is shaped.** If a server never answers the initialize handshake, no server-dependent check can run, and the only results that can accompany it are server-free notes (the stdio remote-auth pass describes the transport, not the server). Grading those leftovers would invent a score for a server that was never measured, so the runner records the attempt as unreachable with the reason. This rule was tightened during the board's growth, when a crashed server briefly wore a 33.3 built from exactly those leftovers; the entry was corrected to unreachable and a regression test now pins the rule.
+- **Coverage is small and growing.** Nine watchlist servers today, eight of them scored, by design: scores are added only when a real scan exists to back them.
 
 ## Data format
 
@@ -78,9 +90,9 @@ The filesystem server's single warn is its read tools (read_file, read_text_file
 ## Roadmap
 
 - **Stage 1:** rubric, data schema and validator, static site generator, first real scan on the board.
-- **Stage 2 (this stage):** the scanner runner: one command scans one watchlist server end to end and appends the result with its timestamp and MCPProbe version; unreachable servers are marked unreachable, never zero. The runner's first two scans put the filesystem server at 96.0 (A) and the GitHub server at 84.0 (B) on the board.
-- **Stage 3:** the public leaderboard at full width: the initial 10 to 15 well-known servers scanned, per-server report cards, score history once a second scan exists.
-- **Stage 4:** weekly automation: a GitHub Actions cron rescans the watchlist, commits results, and flags which check flipped when a score changes. A failed pipeline run is itself visible; a stale scoreboard is worse than an empty one.
+- **Stage 2:** the scanner runner: one command scans one watchlist server end to end and appends the result with its timestamp and MCPProbe version; unreachable servers are marked unreachable, never zero. The runner's first two scans put the filesystem server at 96.0 (A) and the GitHub server at 84.0 (B) on the board.
+- **Stage 3 (this stage):** the board grows to nine public reference servers, eight scored and one honestly unreachable; a `scan-all` command rescans the whole watchlist in one run with per-server failure isolation and a single validated write; and the page gains a score-history sparkline and a change-since-previous-scan indicator, drawn only from stored history. Remaining in this stage: growing toward 10 to 15 well-known servers.
+- **Stage 4:** weekly automation: a GitHub Actions cron runs `scan-all`, commits results, and flags which check flipped when a score changes. A failed pipeline run is itself visible; a stale scoreboard is worse than an empty one. Deploying the page publicly also belongs to this stage and has deliberately not happened yet.
 - **Stage 5:** methodology page in plain language, per-score MCPProbe versioning, and a rescan/claim flow for server authors.
 - **Stage 6:** community submissions with a review step, and watchlist growth driven by what people actually use.
 
