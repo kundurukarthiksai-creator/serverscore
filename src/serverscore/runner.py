@@ -15,9 +15,14 @@ Failure honesty, the same rule the rest of ServerScore follows:
 - A server that cannot be reached, crashes before answering, or times
   out is recorded as ``unreachable`` with the reason, never as score 0.
   Zero is a measurement; a failed scan is not one.
-- A server whose handshake fails and which runs no other check is
-  unreachable, not an F: nothing about it was measured except that it
-  did not answer.
+- A server whose handshake fails is unreachable, not an F, whenever
+  no server-dependent check ran: the only results that can accompany
+  a dead handshake are server-free notes like the stdio remote-auth
+  pass, which describe the transport, not the server. Nothing about
+  the server was measured except that it did not answer. This covers
+  the process that never launched at all (its launcher was missing)
+  as well: a launch failure measures the scanning machine, and a
+  crashed or silent server measures nothing beyond its silence.
 - A partial scan (some checks ``not_run``) is still a scan. The rubric
   already excludes ``not_run`` checks from the denominator, so the
   score is points earned out of points actually measured.
@@ -46,6 +51,9 @@ HANDSHAKE_ID = "protocol.handshake"
 PER_REQUEST_TIMEOUT = 15
 
 _DATE_PREFIX = re.compile(r"^\d{4}-\d{2}-\d{2}")
+
+#: MCPProbe's wording when the target process itself never started.
+_LAUNCH_FAILURE = re.compile(r"could not launch server", re.IGNORECASE)
 
 
 class ScanError(Exception):
@@ -203,10 +211,31 @@ def _classify(report: dict) -> tuple[str, str | None]:
             "nothing was measured"
         )
     handshake = next(c for c in checks if c["id"] == HANDSHAKE_ID)
-    if handshake["status"] == "fail" and len(measured) == 1:
+    if handshake["status"] == "fail" and all(
+        c["id"] == "security.remote_auth" or c["status"] == "not_run"
+        for c in checks
+        if c["id"] != HANDSHAKE_ID
+    ):
+        # The handshake failed and no server-dependent check ran.
+        # The only results that can accompany a dead handshake are
+        # server-free notes like the stdio remote-auth pass, which is
+        # a statement about the transport, not a measurement of this
+        # server. Nothing about the server was measured.
         return "unreachable", (
             "the server did not answer the MCP initialize handshake, "
             f"so no other check could run: {handshake['detail']}"
+        )
+    if handshake["status"] == "fail" and _LAUNCH_FAILURE.search(
+        handshake["detail"]
+    ):
+        # The server process never launched (its executable was not
+        # there to run), so the remaining measured checks are the
+        # ones that need no server at all, like the stdio remote-auth
+        # note. A launch failure is a failed scan, not a measurement
+        # of the server, however many local checks reported.
+        return "unreachable", (
+            "the server process could not be launched, so the scan "
+            f"measured nothing about it: {handshake['detail']}"
         )
     return "scanned", None
 
