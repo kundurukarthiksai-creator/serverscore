@@ -1,0 +1,114 @@
+{
+  "checks": [
+    {
+      "category": "protocol",
+      "detail": "Server 'github-mcp-server' version '0.6.2' answered initialize with protocolVersion '2024-11-05' and accepted the initialized notification.",
+      "id": "protocol.handshake",
+      "name": "Initialize handshake",
+      "severity": "high",
+      "status": "pass"
+    },
+    {
+      "category": "protocol",
+      "detail": "Advertised capabilities match served methods (advertised: tools).",
+      "id": "protocol.capabilities",
+      "name": "Capability negotiation",
+      "severity": "medium",
+      "status": "pass"
+    },
+    {
+      "category": "tools",
+      "detail": "26 tools listed, all with unique spec-conformant names and descriptions.",
+      "id": "tools.listing",
+      "name": "Tool listing sanity",
+      "severity": "medium",
+      "status": "pass"
+    },
+    {
+      "category": "tools",
+      "detail": "All 26 tool input schemas are valid: object roots, required names declared, local $refs resolve.",
+      "id": "tools.schema_validity",
+      "name": "Tool input schema validity",
+      "severity": "medium",
+      "status": "pass"
+    },
+    {
+      "category": "errors",
+      "detail": "Malformed calls against 'create_or_update_file' returned structured errors and the server stayed responsive.",
+      "id": "errors.malformed_call",
+      "name": "Malformed call handling",
+      "severity": "high",
+      "status": "pass"
+    },
+    {
+      "category": "errors",
+      "detail": "Calling a nonexistent tool returned a structured error and the server stayed responsive.",
+      "id": "errors.unknown_tool",
+      "name": "Unknown tool handling",
+      "severity": "medium",
+      "status": "pass"
+    },
+    {
+      "category": "security",
+      "detail": "No instruction-like text found in tool, resource, or prompt descriptions.",
+      "id": "security.description_poisoning",
+      "name": "Tool-description poisoning",
+      "severity": "high",
+      "status": "pass"
+    },
+    {
+      "category": "security",
+      "detail": "Weak steering signals in tool outputs: tool search_repositories: bare URL in text ('https://'); tool search_issues: bare URL in text ('https://'); tool search_users: bare URL in text ('https://').",
+      "id": "security.output_injection",
+      "name": "Instruction-like text in tool outputs",
+      "severity": "high",
+      "status": "warn"
+    },
+    {
+      "category": "security",
+      "detail": "Unbounded single-call outputs: search_issues returned 155,981 characters.",
+      "id": "security.output_bounds",
+      "name": "Oversized or unbounded outputs",
+      "severity": "medium",
+      "status": "fail"
+    },
+    {
+      "category": "security",
+      "detail": "Read-named tools whose outputs changed between identical calls (possible hidden state mutation): search_issues.",
+      "id": "security.read_tool_mutation",
+      "name": "State mutation on read-named tools",
+      "severity": "medium",
+      "status": "warn"
+    },
+    {
+      "category": "security",
+      "detail": "Stdio target: the server runs as a local process under the user's own account, so remote authentication does not apply.",
+      "id": "security.remote_auth",
+      "name": "Missing auth on remote servers",
+      "severity": "medium",
+      "status": "pass"
+    }
+  ],
+  "generated_at": "2026-12-24T06:27:10Z",
+  "status": "complete",
+  "summary": {
+    "fail": 1,
+    "not_run": 0,
+    "pass": 8,
+    "total": 11,
+    "warn": 2
+  },
+  "target": {
+    "command": [
+      "npx",
+      "-y",
+      "@modelcontextprotocol/server-github"
+    ],
+    "transport": "stdio",
+    "url": null
+  },
+  "tool": {
+    "name": "mcpprobe",
+    "version": "0.1.0"
+  }
+}
