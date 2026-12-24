@@ -1,0 +1,249 @@
+{
+  "$defs": {
+    "check_result": {
+      "additionalProperties": false,
+      "properties": {
+        "detail": {
+          "type": "string"
+        },
+        "id": {
+          "enum": [
+            "protocol.handshake",
+            "protocol.capabilities",
+            "tools.listing",
+            "tools.schema_validity",
+            "errors.malformed_call",
+            "errors.unknown_tool",
+            "security.description_poisoning",
+            "security.output_injection",
+            "security.output_bounds",
+            "security.read_tool_mutation",
+            "security.remote_auth"
+          ]
+        },
+        "severity": {
+          "enum": [
+            "info",
+            "low",
+            "medium",
+            "high"
+          ]
+        },
+        "status": {
+          "enum": [
+            "pass",
+            "fail",
+            "warn",
+            "not_run"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "status",
+        "severity",
+        "detail"
+      ],
+      "type": "object"
+    },
+    "history_point": {
+      "additionalProperties": false,
+      "properties": {
+        "date": {
+          "format": "date",
+          "type": "string"
+        },
+        "grade": {
+          "enum": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "F"
+          ]
+        },
+        "score": {
+          "maximum": 100,
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "date",
+        "score",
+        "grade"
+      ],
+      "type": "object"
+    },
+    "server": {
+      "additionalProperties": false,
+      "properties": {
+        "checks": {
+          "description": "Per-check results for a scanned server: exactly the 11 rubric checks. Null while unscanned.",
+          "items": {
+            "$ref": "#/$defs/check_result"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "grade": {
+          "enum": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "F",
+            null
+          ],
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "history": {
+          "description": "Dated past scores, oldest first. Empty while unscanned.",
+          "items": {
+            "$ref": "#/$defs/history_point"
+          },
+          "type": "array"
+        },
+        "last_scan": {
+          "description": "ISO date of the most recent scan; null while unscanned.",
+          "format": "date",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "scan_report": {
+          "description": "Link to the raw MCPProbe report this entry was graded from.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "scanner": {
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "const": "mcpprobe"
+            },
+            "version": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "version"
+          ],
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "score": {
+          "description": "Rubric score recomputed from checks; null while unscanned. Never 0 for unscanned.",
+          "maximum": 100,
+          "minimum": 0,
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "source": {
+          "$ref": "#/$defs/source"
+        },
+        "status": {
+          "enum": [
+            "scanned",
+            "unscanned"
+          ]
+        },
+        "transport": {
+          "enum": [
+            "stdio",
+            "sse"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "source",
+        "transport",
+        "status",
+        "last_scan",
+        "scanner",
+        "checks",
+        "score",
+        "grade",
+        "history"
+      ],
+      "type": "object"
+    },
+    "source": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "enum": [
+            "npm",
+            "pypi",
+            "repository",
+            "url"
+          ]
+        },
+        "url": {
+          "format": "uri",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "value": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "value"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://github.com/kundurukarthiksai-creator/serverscore/schema/scoreboard.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Structural contract for data/scoreboard.json. The Python validator in src/serverscore/validate.py enforces this schema plus two rules JSON Schema cannot express: a scanned server's stored score and grade must equal the values recomputed from its per-check results via the rubric, and an unscanned server must carry no score, grade, or check results.",
+  "properties": {
+    "format_version": {
+      "const": 1
+    },
+    "servers": {
+      "items": {
+        "$ref": "#/$defs/server"
+      },
+      "type": "array"
+    },
+    "updated": {
+      "description": "ISO date (YYYY-MM-DD) the data file was last updated.",
+      "format": "date",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "format_version",
+    "servers"
+  ],
+  "title": "ServerScore scoreboard data",
+  "type": "object"
+}
