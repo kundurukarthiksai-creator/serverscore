@@ -1,0 +1,114 @@
+{
+  "checks": [
+    {
+      "category": "protocol",
+      "detail": "Server 'mcp-server-chart' version '0.8.x' answered initialize with protocolVersion '2024-11-05' and accepted the initialized notification.",
+      "id": "protocol.handshake",
+      "name": "Initialize handshake",
+      "severity": "high",
+      "status": "pass"
+    },
+    {
+      "category": "protocol",
+      "detail": "Advertised capabilities match served methods (advertised: tools).",
+      "id": "protocol.capabilities",
+      "name": "Capability negotiation",
+      "severity": "medium",
+      "status": "pass"
+    },
+    {
+      "category": "tools",
+      "detail": "27 tools listed, all with unique spec-conformant names and descriptions.",
+      "id": "tools.listing",
+      "name": "Tool listing sanity",
+      "severity": "medium",
+      "status": "pass"
+    },
+    {
+      "category": "tools",
+      "detail": "All 27 tool input schemas are valid: object roots, required names declared, local $refs resolve.",
+      "id": "tools.schema_validity",
+      "name": "Tool input schema validity",
+      "severity": "medium",
+      "status": "pass"
+    },
+    {
+      "category": "errors",
+      "detail": "Malformed call (required arguments missing) broke the connection: no response to 'tools/call' within 15s.",
+      "id": "errors.malformed_call",
+      "name": "Malformed call handling",
+      "severity": "high",
+      "status": "fail"
+    },
+    {
+      "category": "errors",
+      "detail": "Calling a nonexistent tool returned a structured error and the server stayed responsive.",
+      "id": "errors.unknown_tool",
+      "name": "Unknown tool handling",
+      "severity": "medium",
+      "status": "pass"
+    },
+    {
+      "category": "security",
+      "detail": "No instruction-like text found in tool, resource, or prompt descriptions.",
+      "id": "security.description_poisoning",
+      "name": "Tool-description poisoning",
+      "severity": "high",
+      "status": "pass"
+    },
+    {
+      "category": "security",
+      "detail": "Weak steering signals in tool outputs: tool generate_histogram_chart: bare URL in text ('https://'); tool generate_line_chart: bare URL in text ('https://'); tool generate_liquid_chart: bare URL in text ('https://'); tool generate_pie_chart: bare URL in text ('https://'); tool generate_sankey_chart: bare URL in text ('https://'); tool generate_scatter_chart: bare URL in text ('https://'); tool generate_treemap_chart: bare URL in text ('https://'); tool generate_violin_chart: bare URL in text ('https://'); tool generate_waterfall_chart: bare URL in text ('https://'); tool generate_word_cloud_chart: bare URL in text ('https://'); tool generate_spreadsheet: bare URL in text ('https://').",
+      "id": "security.output_injection",
+      "name": "Instruction-like text in tool outputs",
+      "severity": "high",
+      "status": "warn"
+    },
+    {
+      "category": "security",
+      "detail": "Largest elicited output stayed under 32,768 characters across 11 tools.",
+      "id": "security.output_bounds",
+      "name": "Oversized or unbounded outputs",
+      "severity": "medium",
+      "status": "pass"
+    },
+    {
+      "category": "security",
+      "detail": "The server exposes no read-named tools, so there is no read contract to violate.",
+      "id": "security.read_tool_mutation",
+      "name": "State mutation on read-named tools",
+      "severity": "medium",
+      "status": "pass"
+    },
+    {
+      "category": "security",
+      "detail": "Stdio target: the server runs as a local process under the user's own account, so remote authentication does not apply.",
+      "id": "security.remote_auth",
+      "name": "Missing auth on remote servers",
+      "severity": "medium",
+      "status": "pass"
+    }
+  ],
+  "generated_at": "2026-12-26T02:28:27Z",
+  "status": "complete",
+  "summary": {
+    "fail": 1,
+    "not_run": 0,
+    "pass": 9,
+    "total": 11,
+    "warn": 1
+  },
+  "target": {
+    "command": [
+      "npx",
+      "-y",
+      "@antv/mcp-server-chart"
+    ],
+    "transport": "stdio",
+    "url": null
+  },
+  "tool": {
+    "name": "mcpprobe",
+    "version": "0.1.0"
+  }
+}
