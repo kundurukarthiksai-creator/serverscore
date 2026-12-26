@@ -1,0 +1,114 @@
+{
+  "checks": [
+    {
+      "category": "protocol",
+      "detail": "The initialize handshake did not produce a result: TransportError: server closed the connection.",
+      "id": "protocol.handshake",
+      "name": "Initialize handshake",
+      "severity": "high",
+      "status": "fail"
+    },
+    {
+      "category": "protocol",
+      "detail": "Not run: the server did not complete the initialize handshake (TransportError: server closed the connection).",
+      "id": "protocol.capabilities",
+      "name": "Capability negotiation",
+      "severity": "medium",
+      "status": "not_run"
+    },
+    {
+      "category": "tools",
+      "detail": "Not run: the server did not complete the initialize handshake (TransportError: server closed the connection).",
+      "id": "tools.listing",
+      "name": "Tool listing sanity",
+      "severity": "medium",
+      "status": "not_run"
+    },
+    {
+      "category": "tools",
+      "detail": "Not run: the server did not complete the initialize handshake (TransportError: server closed the connection).",
+      "id": "tools.schema_validity",
+      "name": "Tool input schema validity",
+      "severity": "medium",
+      "status": "not_run"
+    },
+    {
+      "category": "errors",
+      "detail": "Not run: the server did not complete the initialize handshake (TransportError: server closed the connection).",
+      "id": "errors.malformed_call",
+      "name": "Malformed call handling",
+      "severity": "high",
+      "status": "not_run"
+    },
+    {
+      "category": "errors",
+      "detail": "Not run: the server did not complete the initialize handshake (TransportError: server closed the connection).",
+      "id": "errors.unknown_tool",
+      "name": "Unknown tool handling",
+      "severity": "medium",
+      "status": "not_run"
+    },
+    {
+      "category": "security",
+      "detail": "Not run: the server did not complete the initialize handshake (TransportError: server closed the connection).",
+      "id": "security.description_poisoning",
+      "name": "Tool-description poisoning",
+      "severity": "high",
+      "status": "not_run"
+    },
+    {
+      "category": "security",
+      "detail": "Not run: the server did not complete the initialize handshake (TransportError: server closed the connection).",
+      "id": "security.output_injection",
+      "name": "Instruction-like text in tool outputs",
+      "severity": "high",
+      "status": "not_run"
+    },
+    {
+      "category": "security",
+      "detail": "Not run: the server did not complete the initialize handshake (TransportError: server closed the connection).",
+      "id": "security.output_bounds",
+      "name": "Oversized or unbounded outputs",
+      "severity": "medium",
+      "status": "not_run"
+    },
+    {
+      "category": "security",
+      "detail": "Not run: the server did not complete the initialize handshake (TransportError: server closed the connection).",
+      "id": "security.read_tool_mutation",
+      "name": "State mutation on read-named tools",
+      "severity": "medium",
+      "status": "not_run"
+    },
+    {
+      "category": "security",
+      "detail": "Stdio target: the server runs as a local process under the user's own account, so remote authentication does not apply.",
+      "id": "security.remote_auth",
+      "name": "Missing auth on remote servers",
+      "severity": "medium",
+      "status": "pass"
+    }
+  ],
+  "generated_at": "2026-12-26T02:32:07Z",
+  "status": "complete",
+  "summary": {
+    "fail": 1,
+    "not_run": 9,
+    "pass": 1,
+    "total": 11,
+    "warn": 0
+  },
+  "target": {
+    "command": [
+      "npx",
+      "-y",
+      "@alipay/mcp-server-alipay"
+    ],
+    "transport": "stdio",
+    "url": null
+  },
+  "tool": {
+    "name": "mcpprobe",
+    "version": "0.1.0"
+  }
+}
