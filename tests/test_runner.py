@@ -22,6 +22,14 @@ from serverscore.validate import validate_scoreboard
 
 SCAN_DAY = date(2026, 12, 24)
 
+# The bundled data now carries real scans dated 2026-12-26. A batch
+# scan recorded *before* stored history would leave those entries
+# with a last_scan earlier than their latest history point, which
+# the validator rightly rejects, so the scan-all tests run their
+# batch on the newest stored date instead.
+LATER_DAY = date(2026, 12, 26)
+LATER_STAMP = "2026-12-26T06:00:00Z"
+
 
 def make_report(statuses: dict, *, status="complete", version="0.1.0",
                 generated_at="2026-12-24T06:00:00Z"):
@@ -338,11 +346,13 @@ def test_unknown_server_raises_and_changes_nothing(fresh_copy):
 def test_scan_all_records_every_server(fresh_copy):
     def invoke(server, timeout=600):
         if server["name"] == "server-filesystem":
-            return make_report(all_status("warn"))
-        return make_report(all_status("pass"))
+            return make_report(
+                all_status("warn"), generated_at=LATER_STAMP
+            )
+        return make_report(all_status("pass"), generated_at=LATER_STAMP)
 
     summaries = runner.run_scan_all(
-        fresh_copy, scan_date=SCAN_DAY, invoke=invoke
+        fresh_copy, scan_date=LATER_DAY, invoke=invoke
     )
     # One summary per watchlist entry, in watchlist order.
     assert [s["name"] for s in summaries] == [
@@ -357,10 +367,10 @@ def test_scan_all_one_failure_never_blocks_others(fresh_copy):
     def invoke(server, timeout=600):
         if server["name"] == "server-filesystem":
             raise runner.RunnerUnreachable("npx exploded")
-        return make_report(all_status("pass"))
+        return make_report(all_status("pass"), generated_at=LATER_STAMP)
 
     summaries = runner.run_scan_all(
-        fresh_copy, scan_date=SCAN_DAY, invoke=invoke
+        fresh_copy, scan_date=LATER_DAY, invoke=invoke
     )
     by_name = {s["name"]: s for s in summaries}
     assert by_name["server-filesystem"]["outcome"] == "unreachable"
@@ -383,8 +393,10 @@ def test_scan_all_underivable_entry_recorded_not_raised(fresh_copy):
     bad["source"] = {"type": "url", "value": "https://example.com/x"}
 
     summaries = runner.run_scan_all(
-        fresh_copy, scan_date=SCAN_DAY,
-        invoke=invoke_returning(make_report(all_status("pass"))),
+        fresh_copy, scan_date=LATER_DAY,
+        invoke=invoke_returning(
+            make_report(all_status("pass"), generated_at=LATER_STAMP)
+        ),
     )
     by_name = {s["name"]: s for s in summaries}
     assert by_name["server-github"]["outcome"] == "unreachable"
@@ -402,7 +414,7 @@ def test_cli_scan_all_writes_once_and_saves_reports(
     data_file = tmp_path / "scoreboard.json"
     data_file.write_text(json.dumps(fresh_copy), encoding="utf-8")
     reports_dir = tmp_path / "scans"
-    report = make_report(all_status("pass"))
+    report = make_report(all_status("pass"), generated_at=LATER_STAMP)
     monkeypatch.setattr(
         runner, "invoke_mcpprobe",
         lambda server, timeout=600, mcpprobe=None: report,
@@ -423,9 +435,9 @@ def test_cli_scan_all_writes_once_and_saves_reports(
         assert server["status"] == "scanned"
         assert server["score"] == 100.0
         assert server["scan_report"] == (
-            f"https://example.com/scans/{name}-2026-12-24.json"
+            f"https://example.com/scans/{name}-2026-12-26.json"
         )
-        saved = reports_dir / f"{name}-2026-12-24.json"
+        saved = reports_dir / f"{name}-2026-12-26.json"
         assert json.loads(saved.read_text(encoding="utf-8")) == report
 
 
