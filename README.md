@@ -53,23 +53,32 @@ Grades: **A** at 90 or above, **B** at 80, **C** at 70, **D** at 60, **F** below
 
 ## The board today
 
-Eight of the nine watchlist servers have measured scores, each from a real MCPProbe scan recorded by the scanner runner (raw reports linked from the data file). The ninth is recorded as unreachable, with the reason, because its scan genuinely failed:
+Twelve of the sixteen watchlist servers have measured scores, each from a real MCPProbe scan recorded by the scanner runner (raw reports linked from the data file). The other four are recorded as unreachable, with their reasons, because their scans genuinely failed:
 
 | Server | Score | Grade | Pass / Warn / Fail | Last scan |
 |---|---:|---|---|---|
 | @modelcontextprotocol/server-memory (v2.2.4, 9 tools) | 100.0 | A | 11 / 0 / 0 | 2026-12-24 |
 | @modelcontextprotocol/server-sequential-thinking (v2.2.2, 1 tool) | 100.0 | A | 11 / 0 / 0 | 2026-12-24 |
 | mcp-server-time (v2026.12.18, 3 tools) | 100.0 | A | 11 / 0 / 0 | 2026-12-24 |
+| @modelcontextprotocol/server-puppeteer (v0.1.0, 7 tools) | 100.0 | A | 9 / 0 / 0 (2 not run) | 2026-12-26 |
+| mcp-server-calculator (v1.30.0, 1 tool) | 100.0 | A | 11 / 0 / 0 | 2026-12-26 |
 | @modelcontextprotocol/server-filesystem (v2.5.0, 18 tools) | 96.0 | A | 10 / 1 / 0 | 2026-12-24 |
+| @modelcontextprotocol/server-postgres (v0.1.0, 1 tool) | 94.6 | A | 7 / 1 / 0 (3 not run) | 2026-12-26 |
 | mcp-server-fetch (v2026.12.18, 1 tool) | 94.0 | A | 10 / 1 / 0 | 2026-12-24 |
 | mcp-server-git (v2026.12.18, 15 tools) | 88.0 | B | 9 / 2 / 0 | 2026-12-24 |
 | @modelcontextprotocol/server-everything (v2.5.0, 16 tools) | 84.0 | B | 8 / 3 / 0 | 2026-12-23 |
 | @modelcontextprotocol/server-github (v0.6.2, 26 tools) | 84.0 | B | 8 / 2 / 1 | 2026-12-24 |
+| @antv/mcp-server-chart (v0.8.x, 27 tools) | 84.0 | B | 9 / 1 / 1 | 2026-12-26 |
 | mcp-server-sqlite | unreachable | (no score) | scan failed 2026-12-24 | (never scanned) |
+| @wonderwhy-er/desktop-commander | unreachable | (no score) | scan failed 2026-12-26 | (never scanned) |
+| @modelcontextprotocol/server-redis | unreachable | (no score) | scan failed 2026-12-26 | (never scanned) |
+| @alipay/mcp-server-alipay | unreachable | (no score) | scan failed 2026-12-26 | (never scanned) |
 
-The filesystem server's single warn is its read tools (read_file, read_text_file, read_media_file) returning different outputs for identical calls. The GitHub server carries the board's first fail: `search_issues` returned 155,981 characters in a single call, an unbounded output; its warns are bare URLs in search outputs and the same changing-output signal on `search_issues`. The everything server's three warns are a credential reference in one tool description, bare URLs in two tool outputs, and one read-named tool whose output changed between identical calls. The git server's warns are a credential reference in the `git_remote` description and a bare URL in a `git_add` output; the fetch server's warn is a bare URL in its `fetch` output. Memory, sequential-thinking, and time passed all 11 checks.
+The filesystem server's single warn is its read tools (read_file, read_text_file, read_media_file) returning different outputs for identical calls. The GitHub server carries the board's first fail: `search_issues` returned 155,981 characters in a single call, an unbounded output; its warns are bare URLs in search outputs and the same changing-output signal on `search_issues`. The everything server's three warns are a credential reference in one tool description, bare URLs in two tool outputs, and one read-named tool whose output changed between identical calls. The git server's warns are a credential reference in the `git_remote` description and a bare URL in a `git_add` output; the fetch server's warn is a bare URL in its `fetch` output. Memory, sequential-thinking, time, and the calculator passed all 11 checks.
 
-The sqlite server is the board's first unreachable entry, and it earned the label honestly: the installed `mcp-server-sqlite` package crashes during startup against the current MCP Python SDK and closes the connection before answering the initialize handshake, so no check could run. That is a failed measurement, not a score, so the entry shows the attempt date and the recorded reason and no number at all. It will get a score the day a fixed package answers a scan.
+Two of the new scores carry `not_run` checks, and the rubric excludes those from the denominator rather than treating them as failures. The puppeteer server's two output checks did not run because no tool call could succeed in the scanning environment (no Chrome is installed there, so every browser tool errors); the nine checks that could run all passed. The postgres server answers the protocol and lists its single `query` tool, but that tool cannot succeed without a live database behind it, so the three output-dependent checks did not run; its one warn is advertising a `resources` capability whose list call then errors. The chart server's fail is a malformed call (required arguments missing) that broke the connection instead of returning a structured error; its warn is bare URLs across several chart outputs.
+
+Four servers are recorded unreachable, each with its own measured reason. The sqlite server earned the label first: the installed `mcp-server-sqlite` package crashes during startup against the current MCP Python SDK and closes the connection before answering the initialize handshake. Desktop Commander never answered the handshake within the per-request timeout. The redis server likewise never answered: it expects a running Redis at the address in its arguments and the scanning machine has none, so there was nothing for it to serve. The Alipay server exits during startup when its required app credentials (AP_APP_ID, AP_APP_KEY, AP_PUB_KEY) are absent from the environment; the scanner holds no one's payment credentials, so it cannot start here. Each of these is a failed measurement, not a score, so the entries show the attempt date and the recorded reason and no number at all. Each will get a score the day it answers a scan.
 
 Every one of these results is recorded with its full detail in the data file, where a server author can read and dispute it.
 
@@ -81,7 +90,7 @@ Every one of these results is recorded with its full detail in the data file, wh
 - **Warn is a signal, not an accusation.** MCPProbe's security probes flag weak patterns (a bare URL, a credential mention) that deserve a human look. The stored detail says exactly what was found so a server author can dispute it.
 - **This is not a certification.** ServerScore does not audit server code, dependencies, or the organisation behind a server. It measures protocol-visible behaviour only.
 - **A handshake failure is unreachable, however the report is shaped.** If a server never answers the initialize handshake, no server-dependent check can run, and the only results that can accompany it are server-free notes (the stdio remote-auth pass describes the transport, not the server). Grading those leftovers would invent a score for a server that was never measured, so the runner records the attempt as unreachable with the reason. This rule was tightened during the board's growth, when a crashed server briefly wore a 33.3 built from exactly those leftovers; the entry was corrected to unreachable and a regression test now pins the rule.
-- **Coverage is small and growing.** Nine watchlist servers today, eight of them scored, by design: scores are added only when a real scan exists to back them.
+- **Coverage is small and growing.** Sixteen watchlist servers today, twelve of them scored, by design: scores are added only when a real scan exists to back them.
 
 ## Data format
 
@@ -91,7 +100,7 @@ Every one of these results is recorded with its full detail in the data file, wh
 
 - **Stage 1:** rubric, data schema and validator, static site generator, first real scan on the board.
 - **Stage 2:** the scanner runner: one command scans one watchlist server end to end and appends the result with its timestamp and MCPProbe version; unreachable servers are marked unreachable, never zero. The runner's first two scans put the filesystem server at 96.0 (A) and the GitHub server at 84.0 (B) on the board.
-- **Stage 3 (this stage):** the board grows to nine public reference servers, eight scored and one honestly unreachable; a `scan-all` command rescans the whole watchlist in one run with per-server failure isolation and a single validated write; and the page gains a score-history sparkline and a change-since-previous-scan indicator, drawn only from stored history. Remaining in this stage: growing toward 10 to 15 well-known servers.
+- **Stage 3 (this stage):** the board grows to sixteen public servers, twelve scored and four honestly unreachable; a `scan-all` command rescans the whole watchlist in one run with per-server failure isolation and a single validated write; and the page gains a score-history sparkline and a change-since-previous-scan indicator, drawn only from stored history. The growth part of this stage is done; what remains is Stage 4's weekly automation.
 - **Stage 4:** weekly automation: a GitHub Actions cron runs `scan-all`, commits results, and flags which check flipped when a score changes. A failed pipeline run is itself visible; a stale scoreboard is worse than an empty one. Deploying the page publicly also belongs to this stage and has deliberately not happened yet.
 - **Stage 5:** methodology page in plain language, per-score MCPProbe versioning, and a rescan/claim flow for server authors.
 - **Stage 6:** community submissions with a review step, and watchlist growth driven by what people actually use.
